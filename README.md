@@ -5,7 +5,9 @@ broken streetlights, damaged public infrastructure) by uploading a photo. AWS se
 classify the photo with **Amazon Rekognition**, route the complaint to the responsible
 municipal department, and let citizens track it while administrators manage it.
 
-**Live demo:** https://d29foktkb3vuie.cloudfront.net
+**Live demo:** https://main.d302j2ih4fviad.amplifyapp.com/
+
+**Source code:** https://github.com/maansi1004/CivicAI
 
 ## Features
 
@@ -22,8 +24,9 @@ municipal department, and let citizens track it while administrators manage it.
 ## Architecture
 
 ```
-Browser (React + Vite)
-  ├── CloudFront (+ Origin Access Control) ── S3 website bucket (private)
+GitHub (main branch) ── AWS Amplify Hosting (build + deploy on every push)
+                                │
+Browser (React + Vite app served by Amplify)
   ├── Cognito user pool ── Lambda auth trigger ── SES (sign-in codes)
   ├── API Gateway HTTP API (JWT authorizer) ── 6 Lambda functions ── DynamoDB
   └── S3 images bucket (presigned PUT)
@@ -36,14 +39,14 @@ All functions log to CloudWatch; each has its own least-privilege IAM role.
 
 | Service | Used for |
 | --- | --- |
-| Amazon S3 | Complaint photos (private) and website files |
+| Amazon S3 | Complaint photos (private) |
 | AWS Lambda | 8 Python 3.12 functions + 1 shared layer |
 | Amazon API Gateway | HTTP API, 6 routes, Cognito JWT authorizer, throttling |
 | Amazon DynamoDB | `civicai-complaints` table with 2 global secondary indexes |
 | Amazon Cognito | User pool, email OTP sign-in, `admin` group |
 | Amazon SES | Sends sign-in codes |
 | Amazon Rekognition | `DetectLabels` image classification |
-| Amazon CloudFront | HTTPS delivery of the website |
+| AWS Amplify Hosting | Builds and hosts the React frontend from GitHub over HTTPS |
 | Amazon CloudWatch | Logs and metrics for every function |
 | AWS IAM | One least-privilege role per function |
 
@@ -90,7 +93,7 @@ Each function reads its settings from environment variables:
 | `REGION` | `ap-southeast-2` |
 | `TABLE_NAME` | `civicai-complaints` |
 | `BUCKET_NAME` | the complaint images bucket |
-| `CORS_ORIGINS` | allowed website origins (localhost + CloudFront URL) |
+| `CORS_ORIGINS` | allowed website origins (the Amplify URL) |
 | `ADMIN_GROUP` | `admin` |
 | `REKOGNITION_ENABLED`, `REKOGNITION_MIN_LABEL_CONFIDENCE` | Rekognition settings (`process_image`) |
 | `AI_ENABLED` | `false` — the code also contains an optional Amazon Bedrock path, which is disabled |
@@ -98,6 +101,27 @@ Each function reads its settings from environment variables:
 
 Runtime: Python 3.12, handler `lambda_function.lambda_handler`, with the shared layer
 attached. No third-party packages are needed (boto3 is included in the Lambda runtime).
+
+## Frontend deployment (AWS Amplify)
+
+The frontend is hosted on **AWS Amplify Hosting**, connected to this GitHub repository:
+
+1. Amplify app connected to `maansi1004/CivicAI`, branch `main`.
+2. Build settings detected automatically for Vite: `npm run build`, output folder `dist`.
+3. Environment variables set in the Amplify console (not stored in the repo):
+
+| Variable | Value |
+| --- | --- |
+| `VITE_API_BASE_URL` | API Gateway invoke URL |
+| `VITE_COGNITO_REGION` | `ap-southeast-2` |
+| `VITE_COGNITO_CLIENT_ID` | Cognito app client ID |
+| `VITE_ADMIN_GROUP` | `admin` |
+
+4. Every `git push` to `main` rebuilds and redeploys the site automatically.
+5. The Amplify domain is allowed in the API Gateway CORS settings, the photo bucket's CORS rule
+   and each Lambda's `CORS_ORIGINS`.
+
+The app uses hash-based routes (`/#/...`), so no Amplify rewrite rules are needed.
 
 ## Run the frontend locally
 
@@ -128,4 +152,4 @@ is needed.
 ## Tech stack
 
 React 19 · Vite · Python 3.12 · AWS Lambda · API Gateway · DynamoDB · S3 · Cognito ·
-SES · Rekognition · CloudFront · CloudWatch · IAM
+SES · Rekognition · Amplify Hosting · CloudWatch · IAM
